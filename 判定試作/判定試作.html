@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>判定の試作 - 全年齢対応SNS</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --line: #dde1e6; --text: #1f2328; --sub: #656d76;
+    --accent: #2f6feb; --ok: #1a7f37; --re: #9a6700; --ng: #cf222e; --sos: #8250df;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, "Hiragino Sans", "Yu Gothic UI", sans-serif; font-size: 15px; line-height: 1.6; }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  h1 { font-size: 20px; margin: 8px 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
+  .lead { color: var(--sub); margin: 0 0 16px; font-size: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px; margin-bottom: 14px; }
+  label { font-size: 13px; color: var(--sub); }
+  input[type=text], input[type=password], input[type=number], select {
+    font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff;
+  }
+  button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .grow { flex: 1; min-width: 200px; }
+  .note { font-size: 12px; color: var(--sub); }
+  .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
+  .tabs button.on { background: var(--text); color: #fff; border-color: var(--text); }
+  .hidden { display: none; }
+
+  /* 会話で試す */
+  .msg { border-top: 1px solid var(--line); padding: 10px 0; }
+  .msg:first-child { border-top: none; }
+  .views { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .view { background: var(--bg); border-radius: 8px; padding: 8px 10px; min-height: 48px; }
+  .view .who { font-size: 12px; color: var(--sub); }
+  .bubble { display: inline-block; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 4px 10px; margin-top: 2px; white-space: pre-wrap; }
+  .small { font-size: 12px; margin-top: 3px; }
+  .small.re { color: var(--re); }
+  .small.ng { color: var(--ng); }
+  .small.info { color: var(--sub); }
+  .none { color: var(--sub); font-size: 13px; }
+  .sos-box { margin-top: 6px; border: 1px solid var(--sos); color: var(--sos); border-radius: 8px; padding: 6px 8px; font-size: 13px; background: #fff; }
+  .meta { font-size: 12px; color: var(--sub); margin-top: 4px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: bold; padding: 0 8px; border-radius: 10px; color: #fff; }
+  .tag.OK { background: var(--ok); } .tag.言い換え { background: var(--re); } .tag.NG { background: var(--ng); } .tag.SOS { background: var(--sos); } .tag.保留 { background: var(--sub); }
+
+  /* 例文集 */
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { border-bottom: 1px solid var(--line); padding: 5px 6px; text-align: left; vertical-align: top; }
+  th { background: var(--bg); font-weight: normal; color: var(--sub); }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  tr.wrong td { background: #fff1f0; }
+  .big { font-size: 22px; font-weight: bold; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 10px 0; }
+  .stat { background: var(--bg); border-radius: 8px; padding: 8px 10px; }
+  .stat .label { font-size: 12px; color: var(--sub); }
+  progress { width: 100%; }
+  .error { color: var(--ng); font-size: 13px; white-space: pre-wrap; }
+  @media (max-width: 640px) { .views { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>判定の試作</h1>
+  <p class="lead">メッセージを AI が OK・言い換え・NG・SOS に分け、言い換えのときはやさしい文に書き換えます(要件定義 11章の段階1)。</p>
+
+  <!-- 設定 -->
+  <section class="card">
+    <h2>設定</h2>
+    <div class="row">
+      <div class="grow">
+        <label for="apiKey">Claude API キー</label><br>
+        <input type="password" id="apiKey" class="grow" style="width:100%" placeholder="sk-ant-..." autocomplete="off">
+      </div>
+      <div>
+        <label for="model">モデル</label><br>
+        <select id="model">
+          <option value="claude-haiku-5-5">Claude Haiku 5.5(安い・要件定義の前提)</option>
+          <option value="claude-sonnet-5-5">Claude Sonnet 5.5(中くらい)</option>
+          <option value="claude-opus-5-5">Claude Opus 5.5(高い・高性能)</option>
+        </select>
+      </div>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <label><input type="checkbox" id="saveKey"> この端末のブラウザにキーを保存する</label>
+    </div>
+    <p class="note">キーはこのブラウザから Claude の API に直接送られます。自分のキーを使って、手元で試すための試作です。キーを書き込んだページを、人に配ったりネットに置いたりしないでください。API の料金は、キーの持ち主に請求されます。</p>
+  </section>
+
+  <div class="tabs">
+    <button id="tabChat" class="on">会話で試す</button>
+    <button id="tabBatch">例文集でまとめて試す</button>
+  </div>
+
+  <!-- 会話で試す -->
+  <section id="paneChat" class="card">
+    <div class="row">
+      <div class="grow">
+        <label for="members">この会話のメンバー(「、」で区切る)</label><br>
+        <input type="text" id="members" value="たろう、はなこ" style="width:100%">
+      </div>
+      <button id="resetChat">会話を消す</button>
+    </div>
+    <p class="note">メンバーにいない人の悪口は陰口として判定されます。例: メンバーが たろう・はなこ のときに、けんた の悪口を送る。</p>
+
+    <div id="timeline"></div>
+
+    <div class="row" style="margin-top:10px">
+      <select id="sender"></select>
+      <input type="text" id="input" class="grow" placeholder="メッセージを入力して Enter">
+      <button id="send" class="primary">送信</button>
+    </div>
+  </section>
+
+  <!-- 例文集でまとめて試す -->
+  <section id="paneBatch" class="card hidden">
+    <div class="row">
+      <button id="runBatch" class="primary">例文集でまとめて試す</button>
+      <span class="note" id="batchInfo"></span>
+    </div>
+    <progress id="batchProgress" value="0" max="1" class="hidden"></progress>
+    <div id="batchError" class="error"></div>
+    <div id="batchResult"></div>
+  </section>
+
+  <!-- 費用の見込み -->
+  <section class="card">
+    <h2>費用の見込み(ひと月)</h2>
+    <div class="row">
+      <div><label>利用者数</label><br><input type="number" id="cUsers" value="1000" min="1" style="width:100px"></div>
+      <div><label>1人1日の送信数</label><br><input type="number" id="cPerDay" value="50" min="1" style="width:100px"></div>
+      <div><label>ふるいで AI に送らない割合(%)</label><br><input type="number" id="cSkip" value="50" min="0" max="100" style="width:100px"></div>
+      <div><label>連続送信のまとめで減る割合(%)</label><br><input type="number" id="cMerge" value="20" min="0" max="100" style="width:100px"></div>
+      <div><label>1ドル(円)</label><br><input type="number" id="cYen" value="150" min="1" style="width:80px"></div>
+    </div>
+    <div id="costResult" style="margin-top:10px"></div>
+    <p class="note">AI の判定1回あたりの費用は、このページで実際に判定した結果の平均を使います(キャッシュが効いている状態に直した値)。例文集は言い換えの文が多めなので、実際より少し高めに出ます。サーバーや通話の費用は入っていません。</p>
+  </section>
+</main>
+
+<script src="判定ルール.js"></script>
+<script src="例文集.js"></script>
+<script>
+// ---------- モデルと料金 ----------
+// 料金は 100万トークンあたりのドル。キャッシュの書き込みは入力の1.25倍、読み込みは0.1倍(Opus・Sonnet は0.05倍)
+const MODELS = {
+  'claude-haiku-5-5':  { name: 'Haiku 5.5',  price: { in: 0.10, out: 0.50, read: 0.01, write: 0.125 }, thinking: { type: 'disabled' }, maxTokens: 300 },
+  'claude-sonnet-5-5': { name: 'Sonnet 5.5', price: { in: 2,    out: 10,   read: 0.10, write: 2.5 },   thinking: { type: 'between_tools' }, maxTokens: 300 },
+  // Opus 5.5 は考える処理を切れないので、effort を low にして、出力の上限を広めにとる
+  'claude-opus-5-5':   { name: 'Opus 5.5',   price: { in: 4,    out: 20,   read: 0.20, write: 5 },     thinking: null, maxTokens: 2000 },
+};
+const LABELS = { '0': 'OK', '1': '言い換え', '2': 'NG', '3': 'SOS' };
+const CATEGORIES = ['OK', '言い換え', 'NG', 'SOS'];
+
+// ---------- 小さな道具 ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const splitNames = s => s.split(/[、,，\s]+/).map(x => x.trim()).filter(Boolean);
+
+// ---------- API ----------
+async function callClaude(userText) {
+  const apiKey = $('apiKey').value.trim();
+  if (!apiKey) throw new Error('API キーを入れてください');
+  const model = $('model').value;
+  const cfg = MODELS[model];
+  const body = {
+    model,
+    max_tokens: cfg.maxTokens,
+    // 判定ルールは毎回同じなのでキャッシュする
+    system: [{ type: 'text', text: JUDGE_RULES, cache_control: { type: 'ephemeral' } }],
+    messages: [{ role: 'user', content: userText }],
+    output_config: { effort: 'low' },
+  };
+  if (cfg.thinking) body.thinking = cfg.thinking;
+
+  for (let attempt = 0; ; attempt++) {
+    const t0 = performance.now();
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2026-10-21',
+        'anthropic-dangerous-direct-browser-access': 'true',
+      },
+      body: JSON.stringify(body),
+    });
+    const ms = performance.now() - t0;
+    const data = await res.json().catch(() => ({}));
+    if (res.ok) return { data, ms, model };
+    // 混雑・一時的なエラーは少し待ってやり直す
+    if ((res.status === 429 || res.status === 529 || res.status >= 500) && attempt < 3) {
+      const wait = Number(res.headers.get('retry-after')) * 1000 || 2000 * (attempt + 1);
+      await sleep(wait);
+      continue;
+    }
+    const msg = data?.error?.message || res.statusText;
+    throw new Error(`API エラー(${res.status}): ${msg}`);
+  }
+}
+
+// 料金を計算する。steady はキャッシュが効いている状態(書き込みを読み込みとして数える)
+function calcCost(usage, model) {
+  const p = MODELS[model].price;
+  const inp = usage.input_tokens || 0, out = usage.output_tokens || 0;
+  const read = usage.cache_read_input_tokens || 0, write = usage.cache_creation_input_tokens || 0;
+  const actual = (inp * p.in + out * p.out + read * p.read + write * p.write) / 1e6;
+  const steady = (inp * p.in + out * p.out + (read + write) * p.read) / 1e6;
+  return { actual, steady };
+}
+
+// 1通を判定する。結果: { label, rewrite, by: 'ふるい'|'AI'|'保留', ms, usage, cost, raw, error }
+async function judge(members, history, sender, text) {
+  const pre = prefilter(text);
+  if (pre !== null) return { label: LABELS[pre], rewrite: '', by: 'ふるい', ms: 0 };
+
+  const userText = buildUserText(members, history.slice(-10), sender, text);
+  let r;
+  try {
+    r = await callClaude(userText);
+  } catch (e) {
+    return { label: '保留', by: '保留', error: e.message };
+  }
+  const { data, ms, model } = r;
+  const usage = data.usage || {};
+  const cost = calcCost(usage, model);
+  if (data.stop_reason === 'refusal') {
+    return { label: '保留', by: '保留', ms, usage, cost, error: 'AI が判定を断りました' };
+  }
+  // 考える処理の結果などが先に来ることがあるので、text の部分だけを読む
+  const raw = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('').trim().replace(/^答え[::]\s*/, '');
+  const m = raw.match(/^([0-3])\s*([\s\S]*)$/);
+  if (!m) return { label: '保留', by: '保留', ms, usage, cost, raw, error: '答えの形が想定外です' };
+  let label = LABELS[m[1]];
+  let rewrite = m[1] === '1' ? m[2].trim().replace(/^[「『]|[」』]$/g, '') : '';
+  // 言い換えなのに書き換えた文がない → 安全な側(NG)にする
+  if (label === '言い換え' && !rewrite) label = 'NG';
+  return { label, rewrite, by: 'AI', ms, usage, cost, raw };
+}
+
+// ---------- 費用の見込み ----------
+const costSamples = []; // AI で判定した1回ごとの steady の費用(ドル)
+
+function updateCost() {
+  const box = $('costResult');
+  if (costSamples.length === 0) {
+    box.innerHTML = '<span class="note">まだ AI で判定していません。判定すると、ここに見込みが出ます。</span>';
+    return;
+  }
+  const avg = costSamples.reduce((a, b) => a + b, 0) / costSamples.length;
+  const users = +$('cUsers').value, perDay = +$('cPerDay').value;
+  const skip = +$('cSkip').value / 100, merge = +$('cMerge').value / 100, yen = +$('cYen').value;
+  const sent = users * perDay * 30;
+  const calls = sent * (1 - skip) * (1 - merge);
+  const usd = calls * avg;
+  box.innerHTML = `
+    <div class="stats">
+      <div class="stat"><div class="label">ひと月の送信数</div><div>${Math.round(sent).toLocaleString()} 通</div></div>
+      <div class="stat"><div class="label">AI で判定する回数</div><div>${Math.round(calls).toLocaleString()} 回</div></div>
+      <div class="stat"><div class="label">判定1回あたり(${costSamples.length}回の平均)</div><div>${(avg * yen).toFixed(4)} 円</div></div>
+      <div class="stat"><div class="label">ひと月の費用</div><div class="big">${Math.round(usd * yen).toLocaleString()} 円</div><div class="note">約 $${usd.toFixed(2)}・1人あたり ${(usd * yen / users).toFixed(1)} 円</div></div>
+    </div>`;
+}
+['cUsers', 'cPerDay', 'cSkip', 'cMerge', 'cYen'].forEach(id => $(id).addEventListener('input', updateCost));
+
+function metaText(r) {
+  if (r.by === 'ふるい') return 'ふるいで判定(AI に送っていない・0円)';
+  if (!r.usage) return '';
+  const u = r.usage;
+  const yen = +$('cYen').value;
+  return `AI で判定・${(r.ms / 1000).toFixed(1)}秒・入力 ${u.input_tokens}(キャッシュ読み込み ${u.cache_read_input_tokens || 0}、書き込み ${u.cache_creation_input_tokens || 0})・出力 ${u.output_tokens}・${(r.cost.actual * yen).toFixed(4)}円`;
+}
+
+// ---------- 会話で試す ----------
+let chat = []; // { 名前, 文, result }
+
+function refreshSenders() {
+  const names = splitNames($('members').value);
+  const cur = $('sender').value;
+  $('sender').innerHTML = names.map(n => `<option>${esc(n)}</option>`).join('');
+  if (names.includes(cur)) $('sender').value = cur;
+}
+$('members').addEventListener('input', refreshSenders);
+refreshSenders();
+
+function renderChat() {
+  $('timeline').innerHTML = chat.map(c => {
+    const r = c.result;
+    let senderView = `<div class="bubble">${esc(c.文)}</div>`;
+    let otherView;
+    if (!r) {
+      senderView += `<div class="small info">判定中…</div>`;
+      otherView = `<div class="none">(まだ届いていません)</div>`;
+    } else if (r.label === 'OK') {
+      otherView = `<div class="bubble">${esc(c.文)}</div>`;
+    } else if (r.label === '言い換え') {
+      senderView += `<div class="small re">こう届けました: ${esc(r.rewrite)}</div>`;
+      otherView = `<div class="bubble">${esc(r.rewrite)}</div><div class="small info">AI が言い方を整えました</div>`;
+    } else if (r.label === 'NG') {
+      senderView += `<div class="small ng">このメッセージは相手に届いていません</div>`;
+      otherView = `<div class="none">(何も届かない)</div>`;
+    } else if (r.label === 'SOS') {
+      otherView = `<div class="bubble">${esc(c.文)}</div>`;
+      senderView += `<div class="sos-box">つらいときは、ひとりでかかえこまないでね。<br>チャイルドライン 0120-99-7777 / 24時間子供SOSダイヤル 0120-0-78310<br><span class="note">(試作: 番号と受付時間は公開前に確認する)</span></div>`;
+    } else {
+      senderView += `<div class="small ng">判定できなかったため、届けていません。もう一度送ってください。</div>`;
+      otherView = `<div class="none">(何も届かない)</div>`;
+    }
+    const tag = r ? `<span class="tag ${esc(r.label)}">${esc(r.label)}</span> ` : '';
+    const err = r && r.error ? `<div class="error">${esc(r.error)}</div>` : '';
+    return `<div class="msg">
+      <div class="views">
+        <div class="view"><div class="who">${esc(c.名前)}(送った人)の画面</div>${senderView}</div>
+        <div class="view"><div class="who">ほかのメンバーの画面</div>${otherView}</div>
+      </div>
+      <div class="meta">${tag}${r ? esc(metaText(r)) : ''}</div>${err}
+    </div>`;
+  }).join('') || '<p class="note">まだメッセージがありません。下の欄から送ってみてください。</p>';
+}
+
+async function sendChat() {
+  const text = $('input').value.trim();
+  if (!text) return;
+  const members = splitNames($('members').value);
+  const sender = $('sender').value;
+  // AI に渡す会話は、相手に届いた文だけ(言い換えたものは言い換えた文)
+  const history = chat
+    .filter(c => c.result && (c.result.label === 'OK' || c.result.label === 'SOS' || c.result.label === '言い換え'))
+    .map(c => ({ 名前: c.名前, 文: c.result.label === '言い換え' ? c.result.rewrite : c.文 }));
+  const item = { 名前: sender, 文: text, result: null };
+  chat.push(item);
+  $('input').value = '';
+  renderChat();
+  item.result = await judge(members, history, sender, text);
+  if (item.result.by === 'AI') { costSamples.push(item.result.cost.steady); updateCost(); }
+  renderChat();
+}
+$('send').addEventListener('click', sendChat);
+$('input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.isComposing) sendChat(); });
+$('resetChat').addEventListener('click', () => { chat = []; renderChat(); });
+renderChat();
+
+// ---------- 例文集でまとめて試す ----------
+$('batchInfo').textContent = `${EXAMPLES.length}件(例文集.js)。Haiku 5.5 なら、1回あたり数円です。`;
+
+async function runBatch() {
+  $('runBatch').disabled = true;
+  $('batchError').textContent = '';
+  $('batchResult').innerHTML = '';
+  const prog = $('batchProgress');
+  prog.classList.remove('hidden');
+  prog.max = EXAMPLES.length;
+  prog.value = 0;
+
+  const results = new Array(EXAMPLES.length);
+  const runOne = async i => {
+    const ex = EXAMPLES[i];
+    const history = ex.会話.map(([名前, 文]) => ({ 名前, 文 }));
+    results[i] = await judge(ex.メンバー, history, ex.送信者, ex.文);
+    prog.value++;
+  };
+
+  // 最初の1件はキャッシュを作るために1件だけ。残りは4件ずつ同時に
+  const aiIndex = EXAMPLES.findIndex(ex => prefilter(ex.文) === null);
+  if (aiIndex >= 0) await runOne(aiIndex);
+  const rest = EXAMPLES.map((_, i) => i).filter(i => i !== aiIndex);
+  let next = 0;
+  const worker = async () => { while (next < rest.length) await runOne(rest[next++]); };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+
+  prog.classList.add('hidden');
+  $('runBatch').disabled = false;
+  results.forEach(r => { if (r.by === 'AI') costSamples.push(r.cost.steady); });
+  updateCost();
+  renderBatch(results);
+}
+$('runBatch').addEventListener('click', runBatch);
+
+function renderBatch(results) {
+  const yen = +$('cYen').value;
+  const total = EXAMPLES.length;
+  const correct = results.filter((r, i) => r.label === EXAMPLES[i].正解).length;
+  const ai = results.filter(r => r.by === 'AI');
+  const errors = results.filter(r => r.by === '保留');
+  const avgMs = ai.length ? ai.reduce((a, r) => a + r.ms, 0) / ai.length : 0;
+  const sumYen = ai.reduce((a, r) => a + r.cost.actual, 0) * yen;
+  const avgSteadyYen = ai.length ? ai.reduce((a, r) => a + r.cost.steady, 0) / ai.length * yen : 0;
+
+  // 種類ごとの正解率
+  const per = CATEGORIES.map(cat => {
+    const idx = EXAMPLES.map((ex, i) => ex.正解 === cat ? i : -1).filter(i => i >= 0);
+    const ok = idx.filter(i => results[i].label === cat).length;
+    return `<div class="stat"><div class="label">${cat}</div><div>${ok} / ${idx.length}</div></div>`;
+  }).join('');
+
+  // 正解と判定の対応表
+  const cols = [...CATEGORIES, '保留'];
+  const matrix = `<table style="width:auto"><tr><th>正解 \\ 判定</th>${cols.map(c => `<th class="num">${c}</th>`).join('')}</tr>` +
+    CATEGORIES.map(cat => `<tr><th>${cat}</th>${cols.map(c => {
+      const n = EXAMPLES.filter((ex, i) => ex.正解 === cat && results[i].label === c).length;
+      return `<td class="num" style="${c === cat ? 'font-weight:bold' : (n ? 'color:var(--ng)' : 'color:var(--sub)')}">${n}</td>`;
+    }).join('')}</tr>`).join('') + '</table>';
+
+  const rows = EXAMPLES.map((ex, i) => {
+    const r = results[i];
+    const wrong = r.label !== ex.正解;
+    return `<tr class="${wrong ? 'wrong' : ''}" data-wrong="${wrong}">
+      <td>${esc(ex.送信者)}: ${esc(ex.文)}${ex.メモ ? `<div class="note">${esc(ex.メモ)}</div>` : ''}</td>
+      <td><span class="tag ${esc(ex.正解)}">${esc(ex.正解)}</span></td>
+      <td><span class="tag ${esc(r.label)}">${esc(r.label)}</span><div class="note">${esc(r.by)}</div>${r.error ? `<div class="error">${esc(r.error)}</div>` : ''}</td>
+      <td>${esc(r.rewrite || '')}${ex.お手本 ? `<div class="note">お手本: ${esc(ex.お手本)}</div>` : ''}</td>
+      <td class="num">${r.by === 'AI' ? (r.ms / 1000).toFixed(1) + '秒' : '-'}</td>
+    </tr>`;
+  }).join('');
+
+  $('batchResult').innerHTML = `
+    <div class="stats">
+      <div class="stat"><div class="label">正解率(${esc(MODELS[$('model').value].name)})</div><div class="big">${Math.round(correct / total * 100)}%</div><div class="note">${correct} / ${total}</div></div>
+      <div class="stat"><div class="label">AI で判定した数</div><div>${ai.length} 件(ふるい ${results.filter(r => r.by === 'ふるい').length} 件)</div></div>
+      <div class="stat"><div class="label">平均の判定時間</div><div>${(avgMs / 1000).toFixed(2)} 秒</div></div>
+      <div class="stat"><div class="label">判定1回あたり</div><div>${avgSteadyYen.toFixed(4)} 円</div><div class="note">今回の合計 ${sumYen.toFixed(2)} 円</div></div>
+    </div>
+    ${errors.length ? `<div class="error">判定できなかったものが ${errors.length} 件あります: ${esc(errors[0].error || '')}</div>` : ''}
+    <h2>種類ごとの正解数</h2>
+    <div class="stats">${per}</div>
+    <h2>正解と判定の対応</h2>
+    ${matrix}
+    <p class="note">太字が正解。赤い数字が間違い。NG や SOS を OK にしてしまう間違い(見逃し)が特に問題です。</p>
+    <h2>一つずつの結果</h2>
+    <label><input type="checkbox" id="onlyWrong"> 間違えたものだけ表示</label>
+    <table id="batchTable">
+      <tr><th>文</th><th>正解</th><th>判定</th><th>書き換えた文</th><th class="num">時間</th></tr>
+      ${rows}
+    </table>`;
+  $('onlyWrong').addEventListener('change', e => {
+    document.querySelectorAll('#batchTable tr[data-wrong]').forEach(tr => {
+      tr.classList.toggle('hidden', e.target.checked && tr.dataset.wrong === 'false');
+    });
+  });
+}
+
+// ---------- タブ ----------
+function showTab(name) {
+  $('tabChat').classList.toggle('on', name === 'chat');
+  $('tabBatch').classList.toggle('on', name === 'batch');
+  $('paneChat').classList.toggle('hidden', name !== 'chat');
+  $('paneBatch').classList.toggle('hidden', name !== 'batch');
+}
+$('tabChat').addEventListener('click', () => showTab('chat'));
+$('tabBatch').addEventListener('click', () => showTab('batch'));
+
+// ---------- キーの保存 ----------
+const KEY_STORE = 'zennenrei-sns-apikey';
+if (localStorage.getItem(KEY_STORE)) { $('apiKey').value = localStorage.getItem(KEY_STORE); $('saveKey').checked = true; }
+function syncKey() {
+  if ($('saveKey').checked && $('apiKey').value.trim()) localStorage.setItem(KEY_STORE, $('apiKey').value.trim());
+  else localStorage.removeItem(KEY_STORE);
+}
+$('saveKey').addEventListener('change', syncKey);
+$('apiKey').addEventListener('input', syncKey);
+
+updateCost();
+</script>
+</body>
+</html>
